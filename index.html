@@ -436,7 +436,7 @@
     <!-- ===================================================================== -->
     <!-- 1. NAVIGATION RAIL (BARRA LATERAL ACRÍLICA + LOGO LIBRE DE ALTA DEF)   -->
     <!-- ===================================================================== -->
-    <aside class="hidden md:flex flex-col justify-between w-28 lg:w-72 shrink-0 z-20 acrylic-sidebar transition-colors no-print">
+    <aside class="hidden md:flex flex-col justify-between w-28 lg:w-72 shrink-0 z-20 acrylic-sidebar transition-colors no-print md:sticky md:top-0 md:h-screen md:self-start overflow-y-auto">
         <div class="p-4 lg:p-6 space-y-6">
             
             <!-- BLOQUE DE MARCA LIBRE Y NÍTIDO (SIN CAJA NI MARCO) -->
@@ -5411,6 +5411,7 @@
         function newBudget() {
             const executeNew = () => {
                 localStorage.removeItem(WORK_STORAGE_KEY);
+                localStorage.removeItem('presupuest_arg_branding_v1');
                 location.reload();
             };
             if (workDirty) {
