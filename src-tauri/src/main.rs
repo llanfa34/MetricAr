@@ -3,5 +3,5 @@
 fn main() {
     tauri::Builder::default()
         .run(tauri::generate_context!())
-        .expect("error al iniciar Presupuest-Arg");
+        .expect("error al iniciar MetricAr");
 }
