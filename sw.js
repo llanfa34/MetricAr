@@ -1,14 +1,17 @@
 // Versión del caché: cambiar este número cuando se publique una versión nueva de la app.
-const CACHE = 'presupuest-arg-v1';
+const CACHE = 'presupuest-arg-v2';
 const FILES = [
   './',
   'index.html',
+  'metricar_visor.html',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
   'vendor/tailwind.js',
-  'vendor/lucide.min.js'
+  'vendor/lucide.min.js',
+  'vendor/pdf.min.js',
+  'vendor/pdf.worker.min.js'
 ];
 
 self.addEventListener('install', event => {

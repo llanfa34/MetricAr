@@ -515,6 +515,14 @@
                         </span>
                         <span>4. Presupuesto</span>
                     </button>
+                    <button id="tabBtn-plans" onclick="switchMainTab('plans')" data-tab="plans" class="main-tab-btn w-full flex flex-col lg:flex-row items-center gap-1.5 lg:gap-3.5 px-3 py-2.5 lg:px-4 lg:py-3 rounded-2xl lg:rounded-full font-semibold text-xs lg:text-sm transition-all cursor-pointer text-stone-600 dark:text-stone-400">
+                        <span class="nav-icon-wrap w-10 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z M4 10h16 M10 4v16"/>
+                            </svg>
+                        </span>
+                        <span>Lector de Planos</span>
+                    </button>
                 </nav>
             </div>
         </div>
@@ -1787,6 +1795,14 @@
             <!-- ============================================================= -->
             <!-- VISTA 4: RESULTADOS Y PRESUPUESTO CLIENTE                    -->
             <!-- ============================================================= -->
+            <div id="view-plans" class="main-view hidden space-y-4">
+                <div class="flex flex-wrap items-end justify-between gap-2">
+                    <h2 class="text-lg font-bold">Lector de Planos</h2>
+                    <span class="text-xs text-stone-500 dark:text-stone-400">Opcional. Lee medidas del plano y las pasa a la Etapa 1 solo si confirmás.</span>
+                </div>
+                <iframe id="frmPlanos" data-src="metricar_visor.html" title="Lector de Planos" class="w-full rounded-xl border border-stone-300 dark:border-white/10 bg-white" style="height:calc(100vh - 190px);min-height:600px"></iframe>
+            </div>
+
             <div id="view-results" class="main-view hidden space-y-5">
 
                 <!-- Panel de Configuración de Empresa y Logo -->
@@ -2060,6 +2076,12 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </span>
             <span>Presupuesto</span>
+        </button>
+        <button type="button" onclick="switchMainTab('plans')" data-tab="plans" class="main-tab-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl text-[11px] font-bold cursor-pointer text-stone-600 dark:text-stone-400">
+            <span class="nav-icon-wrap px-3 py-1 rounded-full">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z M4 10h16 M10 4v16"/></svg>
+            </span>
+            <span>Planos</span>
         </button>
     </nav>
 
@@ -2438,7 +2460,7 @@
         }
 
         function switchMainTab(tab) {
-            ['calc', 'prices', 'stageMats', 'results'].forEach(t => {
+            ['calc', 'prices', 'stageMats', 'results', 'plans'].forEach(t => {
                 const view = document.getElementById('view-' + t);
                 if (view) view.classList.toggle('hidden', t !== tab);
             });
@@ -2457,11 +2479,111 @@
                 }
             });
 
+            if (tab === 'plans') {
+                const fr = document.getElementById('frmPlanos');
+                if (fr && !fr.getAttribute('src')) fr.src = fr.dataset.src;
+            }
             if (tab === 'prices') {
                 renderMaterialsComparisonTable();
                 renderLaborComparisonTable();
             }
             recalculateAll();
+        }
+
+        // ===== Puente con la app de escritorio (Tauri) =====
+        // Solo se activa dentro de MetricAr instalado. En la página web (GitHub Pages) no hace nada.
+        if (window.__TAURI__ && window.__TAURI__.core) {
+            const invoke = window.__TAURI__.core.invoke;
+            window.metricar = {
+                esEscritorio: true,
+                carpetaProyectos: () => invoke('mtr_carpeta'),
+                elegirCarpeta: async () => {
+                    const c = await invoke('mtr_elegir_carpeta');
+                    return c ? { ok: true, carpeta: c } : { ok: false, cancelado: true };
+                },
+                abrirCarpeta: () => {},
+                guardarProyecto: async (contenido, nombre) => {
+                    try {
+                        const ruta = await invoke('mtr_guardar', { contenido, nombre });
+                        return ruta ? { ok: true, ruta } : { ok: false, cancelado: true };
+                    } catch (err) { return { ok: false, error: String(err) }; }
+                },
+                abrirProyecto: async () => {
+                    try {
+                        const texto = await invoke('mtr_abrir');
+                        return texto ? { ok: true, texto } : { ok: false, cancelado: true };
+                    } catch (err) { return { ok: false, error: String(err) }; }
+                },
+                // Si Windows abrió un .mtr con doble clic, avisa una vez al iniciar.
+                alAbrirExterno: (cb) => {
+                    invoke('mtr_archivo_inicial').then(async (ruta) => {
+                        if (!ruta) return;
+                        try { cb({ ok: true, texto: await invoke('mtr_leer', { ruta }) }); }
+                        catch (err) { cb({ ok: false, error: String(err) }); }
+                    });
+                }
+            };
+        }
+
+        // ===== Lector de Planos (módulo opcional) =====
+        function aplicarDatosPlano(datos, avisos) {
+            const campos = [
+                ['expPerimetro', datos.expPerimetro],
+                ['expMurosInt', datos.expMurosInt],
+                ['expAlturaMuro', datos.expAlturaMuro],
+                ['expTipoMuroExt', datos.expTipoMuroExt],
+                ['expTipoMuroInt', datos.expTipoMuroInt]
+            ];
+            const resumen = campos.map(([id, v]) => `${id.replace('exp', '')}: ${v}`).join('\n');
+            const extra = avisos && avisos.length ? `\n\nEl plano tiene ${avisos.length} aviso(s) que quedaron fuera del cálculo automático. Revisalos en Presupuesto.` : '';
+            if (!confirm('Se van a reemplazar estos valores en la Etapa 1:\n\n' + resumen + extra + '\n\n¿Continuar?')) return false;
+            campos.forEach(([id, v]) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.value = v;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            switchMainTab('calc');
+            return true;
+        }
+
+        window.addEventListener('message', async (e) => {
+            const fr = document.getElementById('frmPlanos');
+            if (!fr || e.source !== fr.contentWindow || !e.data) return;
+            const responder = (msg) => fr.contentWindow.postMessage(msg, '*');
+            if (e.data.tipo === 'METRICAR_PLANO_CARGAR' && e.data.datos) {
+                aplicarDatosPlano(e.data.datos, e.data.avisos || []);
+            }
+            if (e.data.tipo === 'METRICAR_GUARDAR') {
+                if (window.metricar) {
+                    const r = await window.metricar.guardarProyecto(e.data.contenido, e.data.nombre);
+                    responder({ tipo: 'METRICAR_GUARDADO', ok: r.ok, ruta: r.ruta, cancelado: r.cancelado });
+                } else {
+                    // Navegador web: no hay carpeta de instalación, se descarga el archivo
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(new Blob([e.data.contenido], { type: 'application/json' }));
+                    a.download = e.data.nombre || 'proyecto.mtr';
+                    a.click();
+                    responder({ tipo: 'METRICAR_GUARDADO', ok: true, ruta: 'Descargas (' + a.download + ')' });
+                }
+            }
+            if (e.data.tipo === 'METRICAR_ABRIR' && window.metricar) {
+                const r = await window.metricar.abrirProyecto();
+                responder(r.ok ? { tipo: 'METRICAR_PROYECTO', texto: r.texto }
+                               : { tipo: 'METRICAR_ERROR', error: r.error, cancelado: r.cancelado });
+            }
+        });
+
+        // Doble clic en un .mtr con la app abierta: lo llevamos a la pestaña del visor
+        if (window.metricar && window.metricar.alAbrirExterno) {
+            window.metricar.alAbrirExterno((r) => {
+                const fr = document.getElementById('frmPlanos');
+                switchMainTab('plans');
+                const msg = r.ok ? { tipo: 'METRICAR_PROYECTO', texto: r.texto } : { tipo: 'METRICAR_ERROR', error: r.error };
+                const enviar = () => fr && fr.contentWindow && fr.contentWindow.postMessage(msg, '*');
+                if (fr && fr.getAttribute('src')) enviar(); else fr.addEventListener('load', enviar, { once: true });
+            });
         }
 
         function switchPriceSubTab(sub) {
