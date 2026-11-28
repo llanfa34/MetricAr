@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MetricAr · Lector de Planos</title>
+<style>
+:root{--bg:#0f1115;--panel:#14171d;--line:#2e3440;--txt:#e5e7eb;--mut:#94a3b8;--y:#facc15;--g:#34d399;--o:#fb923c;--r:#f87171;--s:#38bdf8}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font:13px system-ui,Segoe UI,Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:14px;margin:0 10px 0 0;white-space:nowrap}
+.spacer{flex:1}
+.main{flex:1;display:flex;min-height:0;flex-direction:column}
+@media(min-width:900px){.main{flex-direction:row}}
+#vp{flex:1;position:relative;overflow:hidden;background:#090a0d;min-height:320px}
+canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+aside{width:100%;max-height:52vh;overflow:auto;padding:10px;border-top:1px solid var(--line);background:var(--panel)}
+@media(min-width:900px){aside{width:380px;max-height:none;border-top:0;border-left:1px solid var(--line)}}
+section{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
+section h2{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}
+button{background:#1f2430;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font:inherit}
+button:hover{border-color:#4b5563}
+button.p{background:var(--y);color:#0f1115;border-color:var(--y);font-weight:700}
+button.g{background:var(--g);color:#06231a;border-color:var(--g);font-weight:700}
+button:disabled{opacity:.4;cursor:not-allowed}
+input,select{background:#0b0d11;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit;width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.lbl{color:var(--mut);font-size:11px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;border-left:4px solid var(--y);background:#0b0d11;margin-bottom:5px;cursor:pointer}
+.item.v{border-left-color:var(--g)}
+.item.x{border-left-color:var(--o)}
+.item.sel{outline:1px solid var(--s)}
+.aviso{padding:6px 8px;border-radius:6px;margin:4px 0;font-size:12px}
+.e{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.5)}
+.a{background:rgba(250,204,21,.10);border:1px solid rgba(250,204,21,.4)}
+#hint{position:absolute;left:10px;top:10px;background:rgba(20,23,29,.92);border:1px solid var(--line);padding:8px 10px;border-radius:8px;font-size:12px;max-width:440px;pointer-events:none}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:12px;z-index:9}
+#modal.on{display:flex}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:580px;width:100%;max-height:88vh;overflow:auto;padding:16px}
+table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+#toast{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#111827;border:1px solid var(--y);padding:8px 12px;border-radius:8px;display:none;z-index:10}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>METRIC<span style="color:var(--y)">AR</span> · Lector de Planos</h1>
+  <button id="bFile">Subir plano</button>
+  <input type="file" id="file" accept="application/pdf,image/*" hidden>
+  <button id="bCalib">Calibrar escala</button>
+  <button id="bSpace">Marcar ambiente</button>
+  <button id="bUndo">Deshacer punto</button>
+  <button id="bCancel">Cancelar</button>
+  <span class="spacer"></span>
+  <button id="bGuardar">Guardar proyecto</button>
+  <button id="bAbrir">Abrir proyecto</button>
+  <input type="file" id="fileJson" accept=".mtr,.json,application/json" hidden>
+  <button class="p" id="bPasar">Pasar a Presupuesto</button>
+</header>
+
+<div class="main">
+  <div id="vp">
+    <canvas id="c"></canvas>
+    <div id="hint"></div>
+  </div>
+
+  <aside>
+    <section>
+      <h2>1. Calibración</h2>
+      <div class="lbl" id="calibTxt"></div>
+      <div id="calibBox" style="display:none">
+        <div class="row">
+          <input type="number" id="areaReal" step="0.01" placeholder="m² reales del ambiente marcado">
+          <button class="p" id="bFijar">Fijar escala</button>
+        </div>
+        <div class="lbl">Marcá un ambiente cuya superficie figure en el plano (ej: 15,75 m²).</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Configuración de obra</h2>
+      <div class="row"><span class="lbl" style="width:110px">Muro exterior</span><select id="mExt"></select></div>
+      <div class="row"><span class="lbl" style="width:110px">Muro interior</span><select id="mInt"></select></div>
+      <div class="row"><span class="lbl" style="width:110px">Altura (m)</span><input type="number" id="alt" step="0.05" min="0.5" max="15"></div>
+    </section>
+
+    <section>
+      <h2>3. Ambientes</h2>
+      <div id="lstEsp"></div>
+      <div id="selPanel" style="display:none;margin-top:8px">
+        <div class="row"><input type="text" id="nombre" placeholder="Nombre: Cocina, Baño, Dormitorio 1..."></div>
+        <div class="lbl" id="selInfo"></div>
+        <div class="row">
+          <button id="bVerif" class="g">Verificar medidas</button>
+          <button id="bDel">Eliminar</button>
+        </div>
+      </div>
+      <div class="row"><button id="bVerTodo">Verificar todos</button></div>
+    </section>
+
+    <section>
+      <h2>4. Muros</h2>
+      <div class="lbl" style="margin-bottom:6px">Los muros compartidos se cuentan una sola vez. Si un muro es distinto del general, cambiá su material acá.</div>
+      <div id="lstMur"></div>
+    </section>
+
+    <section>
+      <h2>5. Avisos antes de enviar</h2>
+      <div id="avisos"></div>
+    </section>
+  </aside>
+</div>
+
+<div id="modal">
+  <div class="box">
+    <h3 style="margin:0 0 6px">Pasar a Presupuesto</h3>
+    <div id="mBody"></div>
+    <div class="row" id="mChkRow" style="display:none"><label><input type="checkbox" id="mChk" style="width:auto"> Revisé los avisos y quiero enviar igual</label></div>
+    <div class="row" style="justify-content:flex-end">
+      <button id="mCancel">Volver a corregir</button>
+      <button id="mJson">Descargar JSON</button>
+      <button class="g" id="mEnviar">Enviar a Presupuesto</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+window.addEventListener('error', function(ev){
+  var b=document.getElementById('toast');
+  if(b){b.textContent='Error: '+(ev.message||'desconocido')+'. Revisá la consola (F12).';b.style.display='block';}
+});
+</script>
+
+
+<script>
+/*
+ * MetricAr · Modelo de datos del visor de planos
+ * ------------------------------------------------
+ * Lógica pura, sin DOM ni canvas. Se puede probar en Node y se
+ * integra en el HTML con el script del módulo.
+ *
+ * Unidades: coordenadas en píxeles del plano. Escala en metros por píxel.
+ */
+(function (global) {
+  'use strict';
+
+  const VERSION_FORMATO = 1;
+  const TOL_PARALELO_SEN = 0.03;   // seno máximo del ángulo entre lados enfrentados
+  const TOL_GROSOR_M = 0.03;       // ±3 cm respecto al grosor general
+  const OVERLAP_MIN_M = 0.30;      // solapamiento mínimo para considerar muro compartido
+  const GROSOR_MIN_M = 0.04;       // rango de grosores aceptables para un muro real
+  const GROSOR_MAX_M = 0.40;
+
+  // ---------- Geometría básica ----------
+
+  function distPx(a, b) {
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  // Área de un polígono en píxeles² (fórmula del cordón)
+  function areaPx(vertices) {
+    let s = 0;
+    for (let i = 0; i < vertices.length; i++) {
+      const a = vertices[i], b = vertices[(i + 1) % vertices.length];
+      s += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(s) / 2;
+  }
+
+  // Escala uniforme (m/px) a partir del área real del espacio
+  function escalaDesdePoligono(vertices, areaRealM2) {
+    const ap = areaPx(vertices);
+    if (ap === 0 || !(areaRealM2 > 0)) return null;
+    return Math.sqrt(areaRealM2 / ap);
+  }
+
+  // Lados de un espacio como segmentos numerados
+  function lados(espacio) {
+    const v = espacio.vertices;
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      out.push({
+        espacioId: espacio.id,
+        idx: i,
+        p1: v[i],
+        p2: v[(i + 1) % v.length]
+      });
+    }
+    return out;
+  }
+
+  // Distancia perpendicular de un punto a la recta que pasa por a-b (en píxeles)
+  function distPerpRectaPx(pt, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len === 0) return distPx(pt, a);
+    return Math.abs((pt.x - a.x) * dy - (pt.y - a.y) * dx) / len;
+  }
+
+  // Seno del ángulo entre dos lados (0 = paralelos)
+  function senoAngulo(l1, l2) {
+    const ux = l1.p2.x - l1.p1.x, uy = l1.p2.y - l1.p1.y;
+    const vx = l2.p2.x - l2.p1.x, vy = l2.p2.y - l2.p1.y;
+    const n1 = Math.hypot(ux, uy), n2 = Math.hypot(vx, vy);
+    if (n1 === 0 || n2 === 0) return 1;
+    return Math.abs(ux * vy - uy * vx) / (n1 * n2);
+  }
+
+  // Grosor entre dos lados enfrentados: distancia media de los extremos de b a la recta de a
+  function grosorEntreLadosM(a, b, escalaM) {
+    const d1 = distPerpRectaPx(b.p1, a.p1, a.p2);
+    const d2 = distPerpRectaPx(b.p2, a.p1, a.p2);
+    return ((d1 + d2) / 2) * escalaM;
+  }
+
+  // Longitud en metros del tramo donde dos lados enfrentados se solapan
+  function solapamientoM(a, b, escalaM) {
+    const ux = a.p2.x - a.p1.x, uy = a.p2.y - a.p1.y;
+    const len = Math.hypot(ux, uy);
+    if (len === 0) return 0;
+    const proy = (p) => ((p.x - a.p1.x) * ux + (p.y - a.p1.y) * uy) / len;
+    const a0 = 0, a1 = len;
+    const b0 = Math.min(proy(b.p1), proy(b.p2));
+    const b1 = Math.max(proy(b.p1), proy(b.p2));
+    const ov = Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    return ov * escalaM;
+  }
+
+  // ---------- Muros compartidos ----------
+
+  /*
+   * Busca pares de lados de espacios distintos que forman un mismo muro:
+   * - casi paralelos (válido también para diagonales)
+   * - separados por el grosor general (±tolerancia), medido perpendicular
+   * - con solapamiento real a lo largo
+   * Cada lado participa como máximo en un par (se elige el de mayor solapamiento).
+   */
+  function detectarMurosCompartidos(espacios, escalaM, grosorGeneralM, opciones) {
+    const minOv = (opciones && opciones.overlapMinM) || OVERLAP_MIN_M;
+
+    const todos = [];
+    espacios.forEach(e => todos.push(...lados(e)));
+
+    const candidatos = [];
+    for (let i = 0; i < todos.length; i++) {
+      for (let j = i + 1; j < todos.length; j++) {
+        const a = todos[i], b = todos[j];
+        if (a.espacioId === b.espacioId) continue;
+        if (senoAngulo(a, b) > TOL_PARALELO_SEN) continue;
+
+        const gap = grosorEntreLadosM(a, b, escalaM);
+        if (gap < GROSOR_MIN_M || gap > GROSOR_MAX_M) continue;
+
+        const ov = solapamientoM(a, b, escalaM);
+        if (ov < minOv) continue;
+
+        candidatos.push({ a, b, ov, gap });
+      }
+    }
+
+    // Mayor solapamiento primero; cada lado se usa una sola vez
+    candidatos.sort((x, y) => y.ov - x.ov);
+    const usados = new Set();
+    const pares = [];
+    for (const c of candidatos) {
+      const ka = c.a.espacioId + ':' + c.a.idx;
+      const kb = c.b.espacioId + ':' + c.b.idx;
+      if (usados.has(ka) || usados.has(kb)) continue;
+      usados.add(ka);
+      usados.add(kb);
+      pares.push({
+        ladoA: { espacioId: c.a.espacioId, idx: c.a.idx },
+        ladoB: { espacioId: c.b.espacioId, idx: c.b.idx },
+        largoM: c.ov,
+        grosorMedidoM: c.gap
+      });
+    }
+    return pares;
+  }
+
+  /*
+   * Construye la lista de muros sin duplicar:
+   * - un muro compartido aparece una sola vez, con sus dos espacios
+   * - un lado sin par es muro exterior (ladoB = null)
+   */
+  function construirMuros(espacios, escalaM, alturaM, grosorGeneralM, opciones) {
+    const pares = detectarMurosCompartidos(espacios, escalaM, grosorGeneralM, opciones);
+    const claveLado = (l) => l.espacioId + ':' + l.idx;
+    const emparejados = new Set();
+    pares.forEach(p => {
+      emparejados.add(claveLado(p.ladoA));
+      emparejados.add(claveLado(p.ladoB));
+    });
+
+    const muros = [];
+    let n = 0;
+    pares.forEach(p => {
+      const grosor = +p.grosorMedidoM.toFixed(3);
+      const esExcepcion = Math.abs(grosor - grosorGeneralM) > TOL_GROSOR_M;
+      muros.push({
+        id: 'm_' + (++n),
+        clave: p.ladoA.espacioId + ':' + p.ladoA.idx + '|' + p.ladoB.espacioId + ':' + p.ladoB.idx,
+        origen: 'auto',
+        estado: 'candidato',
+        ladoA: p.ladoA.espacioId,
+        ladoB: p.ladoB.espacioId,
+        idxA: p.ladoA.idx,
+        idxB: p.ladoB.idx,
+        largoM: +p.largoM.toFixed(3),
+        alturaM,
+        grosorM: grosor,
+        // Si el grosor medido no coincide con el general, se propone como excepción a revisar
+        excepcion: esExcepcion ? { grosorM: grosor, origen: 'auto' } : null
+      });
+    });
+
+    espacios.forEach(e => {
+      lados(e).forEach(l => {
+        if (emparejados.has(claveLado(l))) return;
+        muros.push({
+          id: 'm_' + (++n),
+          clave: e.id + ':' + l.idx + '|ext',
+          origen: 'auto',
+          estado: 'candidato',
+          ladoA: e.id,
+          ladoB: null,
+          idxA: l.idx,
+          idxB: null,
+          largoM: +(distPx(l.p1, l.p2) * escalaM).toFixed(3),
+          alturaM,
+          grosorM: grosorGeneralM,
+          excepcion: null
+        });
+      });
+    });
+
+    return muros;
+  }
+
+  // Totales del cómputo: cada muro cuenta una sola vez
+  function totalesMuros(muros) {
+    let ml = 0, m2 = 0, m3 = 0;
+    muros.forEach(m => {
+      ml += m.largoM;
+      const superficie = m.largoM * m.alturaM;
+      m2 += superficie;
+      m3 += superficie * m.grosorM;
+    });
+    return { ml: +ml.toFixed(2), m2: +m2.toFixed(2), m3: +m3.toFixed(3) };
+  }
+
+  // ---------- Guardado y carga ----------
+
+  function serializarProyecto(estado) {
+    return JSON.stringify({
+      formato: 'metricar-visor',
+      version: VERSION_FORMATO,
+      guardado: new Date().toISOString(),
+      casa: estado.casa,
+      escalaM: estado.escalaM,
+      espacios: estado.espacios,
+      muros: estado.muros
+    }, null, 2);
+  }
+
+  function deserializarProyecto(texto) {
+    let datos;
+    try {
+      datos = JSON.parse(texto);
+    } catch (e) {
+      return { ok: false, error: 'El archivo no es un JSON válido.' };
+    }
+    if (!datos || datos.formato !== 'metricar-visor') {
+      return { ok: false, error: 'El archivo no corresponde al visor de MetricAr.' };
+    }
+    if (datos.version > VERSION_FORMATO) {
+      return { ok: false, error: 'El archivo es de una versión más nueva del visor.' };
+    }
+    if (!Array.isArray(datos.espacios) || !Array.isArray(datos.muros)) {
+      return { ok: false, error: 'Faltan espacios o muros en el archivo.' };
+    }
+    return {
+      ok: true,
+      estado: {
+        casa: datos.casa || null,
+        escalaM: datos.escalaM || null,
+        espacios: datos.espacios,
+        muros: datos.muros
+      }
+    };
+  }
+
+  const API = {
+    VERSION_FORMATO,
+    areaPx,
+    escalaDesdePoligono,
+    grosorEntreLadosM,
+    solapamientoM,
+    detectarMurosCompartidos,
+    construirMuros,
+    totalesMuros,
+    serializarProyecto,
+    deserializarProyecto
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  global.MetricArModelo = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script src="vendor/pdf.min.js"></script>
+<script>
+(function () {
+'use strict';
+const M = window.MetricArModelo;
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const TOL_GROSOR = 0.03, MIN_LADO = 0.30, MIN_AREA = 1.0;
+
+// Materiales. Las claves coinciden con los valores de los selectores de MetricAr.
+const MAT = {
+  palmar18:  { n: 'Cerámico Palmar 18x19x33', g: 0.18, grupos: ['ext'] },
+  ladrillon: { n: 'Ladrillón Semi Visto (SV)', g: 0.18, grupos: ['ext'] },
+  comun15:   { n: 'Ladrillo Común 15 cm',      g: 0.15, grupos: ['ext', 'int'] },
+  comun30:   { n: 'Ladrillo Común 30 cm',      g: 0.30, grupos: ['ext'] },
+  bloque20:  { n: 'Bloque de Cemento 20 cm',   g: 0.20, grupos: ['ext'] },
+  palmar12:  { n: 'Cerámico Palmar 12x19x33',  g: 0.12, grupos: ['int'] },
+  palmar8:   { n: 'Cerámico Palmar 8x18x25',   g: 0.08, grupos: ['int'] },
+  bloque15:  { n: 'Bloque de Cemento 15 cm',   g: 0.15, grupos: ['int'] },
+  yeso10:    { n: 'Tabique Yeso / Durlock 10 cm', g: 0.10, grupos: [] }
+};
+const EXT_OPTS = Object.keys(MAT).filter(k => MAT[k].grupos.includes('ext'));
+const INT_OPTS = Object.keys(MAT).filter(k => MAT[k].grupos.includes('int'));
+
+const S = {
+  escalaM: null, espacios: [], muros: [], overrides: {},
+  matExt: 'palmar18', matInt: 'palmar12', alturaM: 2.70,
+  n: 0, planNombre: '', modo: 'idle', draft: [], calibPend: null, sel: null,
+  view: { x: 0, y: 0, s: 1 }, mouse: null
+};
+let baseCv = null, spaceDown = false, pan = null, down = null;
+let DPR = window.devicePixelRatio || 1;
+
+// ---------- utilidades ----------
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function cm(m) { return Math.round(m * 100); }
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 3400); }
+function download(txt, nombre, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: tipo }));
+  a.download = nombre; a.click();
+}
+function distPlan(a, b) { return Math.hypot(b.x - a.x, b.y - a.y); }
+function setT(s, x, y) { ctx.setTransform(DPR * s, 0, 0, DPR * s, DPR * x, DPR * y); }
+function screenToPlan(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left - S.view.x) / S.view.s, y: (e.clientY - r.top - S.view.y) / S.view.s };
+}
+function dentro(pt, v) {
+  let c = false;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+    const a = v[i], b = v[j];
+    if (((a.y > pt.y) !== (b.y > pt.y)) && (pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x)) c = !c;
+  }
+  return c;
+}
+function segCruzan(p1, p2, p3, p4) {
+  const d = (a, b, c) => (c.x - a.x) * (b.y - a.y) - (b.x - a.x) * (c.y - a.y);
+  const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+function polyCruza(v) {
+  const n = v.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    if (segCruzan(v[i], v[(i + 1) % n], v[j], v[(j + 1) % n])) return true;
+  }
+  return false;
+}
+function areaE(e) { return S.escalaM ? M.areaPx(e.vertices) * S.escalaM * S.escalaM : 0; }
+function ladosM(e) {
+  const v = e.vertices;
+  return v.map((p, i) => distPlan(p, v[(i + 1) % v.length]) * (S.escalaM || 0));
+}
+function centroide(v) {
+  return { x: v.reduce((s, p) => s + p.x, 0) / v.length, y: v.reduce((s, p) => s + p.y, 0) / v.length };
+}
+function espacioPorId(id) { return S.espacios.find(e => e.id === id); }
+function nombreDe(id) { const e = espacioPorId(id); return e ? e.nombre : '?'; }
+function labelMuro(m) { return m.ladoB ? nombreDe(m.ladoA) + ' / ' + nombreDe(m.ladoB) : nombreDe(m.ladoA) + ' (exterior)'; }
+function optMat(sel) {
+  return '<option value="">Por defecto</option>' +
+    Object.keys(MAT).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(MAT[k].n)}</option>`).join('');
+}
+
+// ---------- muros ----------
+function recalc() {
+  if (!S.escalaM || !S.espacios.length) {
+    S.muros = [];
+  } else {
+    S.muros = M.construirMuros(S.espacios, S.escalaM, S.alturaM, MAT[S.matInt].g).map(m => {
+      const cls = m.ladoB === null ? 'ext' : 'int';
+      const ov = S.overrides[m.clave] || null;
+      const defMat = cls === 'ext' ? S.matExt : S.matInt;
+      const mat = ov ? ov.mat : defMat;
+      const gDef = MAT[mat].g;
+      const gMed = cls === 'int' ? m.grosorM : gDef;
+      const exc = !!ov || (cls === 'int' && Math.abs(gMed - MAT[defMat].g) > TOL_GROSOR);
+      return Object.assign({}, m, { cls, ov, mat, defMat, gDef, gMed, exc });
+    });
+  }
+  render(); draw();
+}
+
+// ---------- validación previa ----------
+function avisos() {
+  const errores = [], avisos = [];
+  if (!S.escalaM) errores.push({ t: 'No hay escala. Calibrá con un ambiente de m² conocidos.' });
+  if (!S.espacios.length) errores.push({ t: 'No hay ambientes marcados.' });
+  const sinV = S.espacios.filter(e => !e.verificado);
+  if (sinV.length) errores.push({ t: `Faltan verificar ${sinV.length} ambiente(s): ${sinV.map(e => e.nombre).join(', ')}.` });
+  const nombres = S.espacios.map(e => e.nombre.trim());
+  if (nombres.some(n => !n)) errores.push({ t: 'Hay ambientes sin nombre.' });
+  const rep = [...new Set(nombres.filter((n, i) => n && nombres.indexOf(n) !== i))];
+  if (rep.length) errores.push({ t: `Nombres repetidos: ${rep.join(', ')}.` });
+  S.espacios.forEach(e => {
+    if (polyCruza(e.vertices)) errores.push({ t: `${e.nombre}: el contorno se cruza a sí mismo.` });
+  });
+
+  if (S.escalaM) {
+    S.espacios.forEach(e => {
+      const corto = ladosM(e).filter(l => l < MIN_LADO).length;
+      if (corto) avisos.push({ t: `${e.nombre}: ${corto} lado(s) menores a 0,30 m. Revisá si fue un clic accidental.` });
+      if (areaE(e) < MIN_AREA) avisos.push({ t: `${e.nombre}: superficie menor a 1 m² (${areaE(e).toFixed(2)} m²). Se conserva, confirmalo.` });
+    });
+    S.muros.forEach(m => {
+      if (m.cls === 'int' && Math.abs(m.gMed - MAT[m.defMat].g) > TOL_GROSOR) {
+        avisos.push({ t: `${labelMuro(m)}: medido ${cm(m.gMed)} cm, pero el general es ${cm(MAT[m.defMat].g)} cm. Confirmá el material.` });
+      }
+      if (m.mat !== m.defMat) {
+        const motivo = MAT[m.mat].grupos.includes(m.cls)
+          ? 'MetricAr usa un solo tipo por grupo'
+          : 'no tiene equivalente en MetricAr';
+        avisos.push({ t: `${labelMuro(m)}: "${MAT[m.mat].n}" queda fuera del cálculo automático (${motivo}). Completalo a mano en Presupuesto.` });
+      }
+    });
+    const claves = new Set(S.muros.map(m => m.clave));
+    const huerfanos = Object.keys(S.overrides).filter(k => !claves.has(k));
+    if (huerfanos.length) avisos.push({ t: `${huerfanos.length} cambio(s) manual(es) de muro ya no coinciden con ningún muro (cambió la geometría). Revisalos.` });
+    if (S.espacios.length) avisos.push({ t: 'Los muros exteriores son los lados sin ambiente vecino marcado. Si falta un ambiente (pasillo, galería), ese muro figurará como exterior.' });
+  }
+  return { errores, avisos };
+}
+
+function calcularCarga() {
+  let per = 0, int = 0; const fuera = [];
+  S.muros.forEach(m => {
+    if (m.mat === m.defMat) { if (m.cls === 'ext') per += m.largoM; else int += m.largoM; }
+    else fuera.push(m);
+  });
+  return { perimetroM: +per.toFixed(2), murosIntM: +int.toFixed(2), alturaM: S.alturaM, fuera };
+}
+
+// ---------- dibujo ----------
+function draw() {
+  const w = cv.width, h = cv.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#090a0d'; ctx.fillRect(0, 0, w, h);
+  const { x, y, s } = S.view;
+  setT(s, x, y);
+  const k = 1 / s;
+  if (baseCv) ctx.drawImage(baseCv, 0, 0);
+
+  S.espacios.forEach(e => {
+    const col = e.verificado ? '#34d399' : '#facc15';
+    ctx.beginPath();
+    e.vertices.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = col + '2e'; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 2 * k; ctx.stroke();
+    if (S.sel === e.id) { ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4 * k; ctx.stroke(); }
+    const c = centroide(e.vertices);
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+    ctx.font = (13 * k) + 'px system-ui';
+    ctx.fillText(e.nombre, c.x, c.y);
+    if (S.escalaM) ctx.fillText(areaE(e).toFixed(2) + ' m²', c.x, c.y + 15 * k);
+  });
+
+  S.muros.forEach(m => {
+    if (!m.ladoB) return;
+    const e = espacioPorId(m.ladoA); if (!e) return;
+    const p1 = e.vertices[m.idxA], p2 = e.vertices[(m.idxA + 1) % e.vertices.length];
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+    ctx.strokeStyle = m.exc ? '#fb923c' : '#38bdf8';
+    ctx.lineWidth = 5 * k; ctx.stroke();
+  });
+
+  if (S.draft.length) {
+    ctx.beginPath();
+    S.draft.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    if (S.mouse) ctx.lineTo(S.mouse.x, S.mouse.y);
+    ctx.strokeStyle = S.modo === 'calib' ? '#38bdf8' : '#ffffff';
+    ctx.setLineDash([6 * k, 4 * k]); ctx.lineWidth = 2 * k; ctx.stroke(); ctx.setLineDash([]);
+    S.draft.forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, 4 * k, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); });
+  }
+  ctx.textAlign = 'start';
+}
+
+// ---------- interfaz ----------
+function render() {
+  $('mExt').value = S.matExt; $('mInt').value = S.matInt; $('alt').value = S.alturaM;
+  $('calibTxt').textContent = S.escalaM ? 'Escala fijada.' : 'Sin calibrar. Marcá un ambiente de medida conocida.';
+  $('calibBox').style.display = S.calibPend ? 'block' : 'none';
+
+  $('lstEsp').innerHTML = S.espacios.length ? S.espacios.map(e =>
+    `<div class="item ${e.verificado ? 'v' : ''} ${S.sel === e.id ? 'sel' : ''}" data-id="${e.id}">
+       <span>${esc(e.nombre)} ${e.verificado ? '✓' : ''}</span>
+       <span class="lbl">${S.escalaM ? areaE(e).toFixed(2) + ' m²' : '—'}</span></div>`).join('')
+    : '<div class="lbl">Todavía no hay ambientes.</div>';
+
+  const se = espacioPorId(S.sel);
+  $('selPanel').style.display = se ? 'block' : 'none';
+  if (se) {
+    $('nombre').value = se.nombre;
+    $('bVerif').textContent = se.verificado ? 'Quitar verificación' : 'Verificar medidas';
+    const l = ladosM(se);
+    $('selInfo').textContent = S.escalaM
+      ? `Lados: ${l.map(x => x.toFixed(2)).join(' · ')} m · Piso ${areaE(se).toFixed(2)} m² · Perímetro ${l.reduce((a, b) => a + b, 0).toFixed(2)} m`
+      : 'Sin escala todavía.';
+  }
+
+  $('lstMur').innerHTML = S.muros.length ? S.muros.map(m =>
+    `<div class="item ${m.exc ? 'x' : 'v'}" style="cursor:default">
+       <div style="flex:1;min-width:0">
+         <div>${esc(labelMuro(m))}</div>
+         <div class="lbl">${m.largoM.toFixed(2)} m · ${m.cls === 'ext' ? 'exterior' : 'interior'} · ${esc(MAT[m.mat].n)} · ${cm(m.gDef)} cm${m.cls === 'int' ? ' (medido ' + cm(m.gMed) + ' cm)' : ''}</div>
+       </div>
+       <select data-k="${esc(m.clave)}" style="width:150px">${optMat(m.ov ? m.ov.mat : '')}</select>
+     </div>`).join('')
+    : '<div class="lbl">Sin muros: calibrá y marcá ambientes.</div>';
+
+  const av = avisos();
+  $('avisos').innerHTML = [
+    ...av.errores.map(a => `<div class="aviso e">✖ ${esc(a.t)}</div>`),
+    ...av.avisos.map(a => `<div class="aviso a">⚠ ${esc(a.t)}</div>`)
+  ].join('') || '<div class="lbl">Sin incoherencias detectadas.</div>';
+
+  $('hint').textContent = {
+    idle: 'Subí un plano y calibrá con un ambiente de m² conocidos. Clic en un ambiente para seleccionarlo.',
+    calib: 'Marcá las esquinas INTERNAS del ambiente de medida conocida. Enter cierra · Backspace deshace · Esc cancela.',
+    space: 'Marcá las esquinas INTERNAS de cada ambiente. Enter cierra · Backspace deshace · Esc cancela.'
+  }[S.modo];
+}
+
+function cambiarModo(m) {
+  if (m === 'space' && !S.escalaM) { toast('Primero calibrá la escala.'); return; }
+  S.modo = m; S.draft = []; S.calibPend = null;
+  render(); draw();
+}
+
+function finishDraft() {
+  if (S.draft.length < 3) { toast('Necesitás al menos 3 esquinas.'); return; }
+  if (polyCruza(S.draft)) { toast('El contorno se cruza a sí mismo. Deshacé el último punto.'); return; }
+  const v = S.draft.slice(); S.draft = [];
+  if (S.modo === 'calib') {
+    S.calibPend = v;
+    toast('Ingresá los m² reales y presioná Fijar escala.');
+  } else if (S.modo === 'space') {
+    S.n++;
+    const e = { id: 'e' + S.n, nombre: 'Espacio ' + S.n, vertices: v, verificado: false };
+    S.espacios.push(e); S.sel = e.id;
+    recalc();
+  }
+  render(); draw();
+}
+
+function handleClick(pt, shift) {
+  if (S.modo === 'calib' || S.modo === 'space') {
+    let p = pt;
+    if (shift && S.draft.length) {
+      const l = S.draft[S.draft.length - 1];
+      p = Math.abs(p.x - l.x) > Math.abs(p.y - l.y) ? { x: p.x, y: l.y } : { x: l.x, y: p.y };
+    }
+    if (S.draft.length >= 3 && distPlan(p, S.draft[0]) * S.view.s < 12) { finishDraft(); return; }
+    S.draft.push(p);
+    render(); draw();
+  } else {
+    const e = S.espacios.find(en => dentro(pt, en.vertices));
+    S.sel = e ? e.id : null;
+    render(); draw();
+  }
+}
+
+// ---------- eventos del canvas ----------
+function resize() {
+  const r = $('vp').getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * DPR); cv.height = Math.round(r.height * DPR);
+  draw();
+}
+function fit() {
+  if (!baseCv) return;
+  const r = cv.getBoundingClientRect();
+  const s = Math.min(r.width / baseCv.width, r.height / baseCv.height) * 0.95;
+  S.view = { s, x: (r.width - baseCv.width * s) / 2, y: (r.height - baseCv.height * s) / 2 };
+}
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('mousedown', e => {
+  if (e.button === 1 || e.button === 2 || spaceDown) {
+    pan = { x: e.clientX - S.view.x, y: e.clientY - S.view.y }; cv.style.cursor = 'grabbing'; return;
+  }
+  if (e.button === 0) down = { x: e.clientX, y: e.clientY, pt: screenToPlan(e), shift: e.shiftKey };
+});
+window.addEventListener('mousemove', e => {
+  if (pan) { S.view.x = e.clientX - pan.x; S.view.y = e.clientY - pan.y; draw(); return; }
+  if (cv.matches(':hover') || S.draft.length) { S.mouse = screenToPlan(e); if (S.draft.length) draw(); }
+});
+window.addEventListener('mouseup', e => {
+  if (pan) { pan = null; cv.style.cursor = ''; return; }
+  if (down) {
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    if (moved < 5) handleClick(screenToPlan(e), e.shiftKey);
+    down = null;
+  }
+});
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const f = e.deltaY < 0 ? 1.12 : 0.89;
+  S.view.x = mx - (mx - S.view.x) * f; S.view.y = my - (my - S.view.y) * f;
+  S.view.s = Math.max(0.05, Math.min(20, S.view.s * f));
+  draw();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  const t = e.target && e.target.tagName;
+  if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return;
+  if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+  if (S.modo !== 'idle') {
+    if (e.key === 'Enter') { e.preventDefault(); finishDraft(); }
+    else if (e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')) { e.preventDefault(); S.draft.pop(); render(); draw(); }
+    else if (e.key === 'Escape') { S.draft = []; S.calibPend = null; S.modo = 'idle'; render(); draw(); toast('Cancelado.'); }
+  }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+
+// ---------- botones ----------
+$('bCalib').onclick = () => cambiarModo('calib');
+$('bSpace').onclick = () => cambiarModo('space');
+$('bUndo').onclick = () => { S.draft.pop(); render(); draw(); };
+$('bCancel').onclick = () => { S.draft = []; S.calibPend = null; S.modo = 'idle'; render(); draw(); };
+
+$('bFijar').onclick = () => {
+  const area = parseFloat($('areaReal').value);
+  if (!S.calibPend) { toast('Primero marcá el ambiente de calibración.'); return; }
+  if (!(area > 0)) { toast('Ingresá los m² reales.'); return; }
+  if (S.escalaM && S.espacios.length && !confirm('Recalibrar cambia la medida de todos los ambientes. ¿Continuar?')) return;
+  const esc2 = M.escalaDesdePoligono(S.calibPend, area);
+  if (!esc2) { toast('No se pudo calcular la escala.'); return; }
+  S.escalaM = esc2;
+  S.n++;
+  const e = { id: 'e' + S.n, nombre: 'Espacio ' + S.n, vertices: S.calibPend, verificado: false };
+  S.espacios.push(e); S.sel = e.id;
+  S.calibPend = null; S.modo = 'idle';
+  $('areaReal').value = '';
+  recalc(); toast('Escala fijada. Verificá el ambiente de referencia.');
+};
+
+$('lstEsp').onclick = ev => {
+  const it = ev.target.closest('.item'); if (!it) return;
+  S.sel = it.dataset.id; render(); draw();
+};
+$('nombre').onchange = () => {
+  const se = espacioPorId(S.sel); if (!se) return;
+  se.nombre = $('nombre').value.trim() || se.nombre;
+  recalc();
+};
+$('bVerif').onclick = () => {
+  const se = espacioPorId(S.sel); if (!se) return;
+  se.verificado = !se.verificado; render(); draw();
+};
+$('bDel').onclick = () => {
+  const se = espacioPorId(S.sel); if (!se) return;
+  if (!confirm(`¿Eliminar ${se.nombre}?`)) return;
+  S.espacios = S.espacios.filter(e => e.id !== se.id); S.sel = null;
+  recalc();
+};
+$('bVerTodo').onclick = () => {
+  if (!S.espacios.length) return;
+  S.espacios.forEach(e => e.verificado = true); render(); draw();
+};
+
+$('lstMur').onchange = ev => {
+  const k = ev.target.dataset.k; if (!k) return;
+  const v = ev.target.value;
+  if (v) S.overrides[k] = { mat: v }; else delete S.overrides[k];
+  recalc();
+};
+$('mExt').onchange = () => { S.matExt = $('mExt').value; recalc(); };
+$('mInt').onchange = () => { S.matInt = $('mInt').value; recalc(); };
+$('alt').onchange = () => { S.alturaM = parseFloat($('alt').value) || 2.70; recalc(); };
+
+// Carga de plano
+$('bFile').onclick = () => $('file').click();
+$('file').onchange = async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  if (S.espacios.length && !confirm('Cargar un plano nuevo borra los ambientes marcados. ¿Continuar?')) return;
+  try {
+    let src;
+    if (f.type === 'application/pdf') {
+      if (!window.pdfjsLib) { toast('Falta vendor/pdf.min.js junto al HTML.'); return; }
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+      const page = await pdf.getPage(1);
+      const vp = page.getViewport({ scale: 2 });
+      src = document.createElement('canvas'); src.width = vp.width; src.height = vp.height;
+      await page.render({ canvasContext: src.getContext('2d'), viewport: vp }).promise;
+    } else {
+      const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+      src = document.createElement('canvas'); src.width = img.naturalWidth; src.height = img.naturalHeight;
+      src.getContext('2d').drawImage(img, 0, 0);
+    }
+    baseCv = src;
+    S.espacios = []; S.escalaM = null; S.overrides = {}; S.n = 0;
+    S.draft = []; S.calibPend = null; S.sel = null; S.muros = []; S.modo = 'idle';
+    S.planNombre = f.name;
+    fit(); render(); draw();
+    toast('Plano cargado. Calibrá la escala.');
+  } catch (err) {
+    console.error(err); toast('No se pudo leer el archivo.');
+  }
+  ev.target.value = '';
+};
+
+// Guardar y abrir proyecto (el plano no se guarda: hay que volver a subirlo)
+function nombreSugerido(plan) {
+  const base = (plan || 'proyecto').replace(/\.(pdf|png|jpe?g|webp|bmp)$/i, '');
+  return base.replace(/[\\/:*?"<>|]+/g, '-').trim() + '.mtr';
+}
+// Guarda preguntando la carpeta (Chrome/Edge). Si el navegador no lo soporta, usa Descargas y lo avisa.
+const dentroDeApp = window.parent && window.parent !== window;
+async function guardarArchivo(txt, nombre) {
+  if (!window.metricar && dentroDeApp) {
+    window.parent.postMessage({ tipo: 'METRICAR_GUARDAR', contenido: txt, nombre: nombreSugerido(S.planNombre) }, '*');
+    return true;
+  }
+  if (window.metricar && window.metricar.guardarProyecto) {
+    const r = await window.metricar.guardarProyecto(txt, S.planNombre);
+    if (r.ok) toast('Proyecto guardado en: ' + r.ruta);
+    else if (!r.cancelado) toast('No se pudo guardar el proyecto.');
+    return r.ok;
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await showSaveFilePicker({
+        suggestedName: nombre,
+        types: [{ description: 'Proyecto MetricAr', accept: { 'application/json': ['.mtr'] } }]
+      });
+      const w = await handle.createWritable();
+      await w.write(txt);
+      await w.close();
+      toast('Proyecto guardado en: ' + handle.name);
+      return true;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+      console.error(err);
+    }
+  }
+  download(txt, nombre, 'application/json');
+  toast('Este navegador guardó en Descargas. Recordá volver a subir el mismo plano al abrirlo.');
+  return true;
+}
+$('bGuardar').onclick = () => {
+  const txt = M.serializarProyecto({
+    casa: { matExt: S.matExt, matInt: S.matInt, alturaM: S.alturaM, overrides: S.overrides, planNombre: S.planNombre, n: S.n },
+    escalaM: S.escalaM, espacios: S.espacios, muros: S.muros
+  });
+  guardarArchivo(txt, nombreSugerido(S.planNombre));
+};
+function aplicarProyecto(texto) {
+  const r = M.deserializarProyecto(texto);
+  if (!r.ok) { toast(r.error); return false; }
+  const c = r.estado.casa || {};
+  S.matExt = c.matExt || 'palmar18'; S.matInt = c.matInt || 'palmar12';
+  S.alturaM = c.alturaM || 2.70; S.overrides = c.overrides || {};
+  S.n = c.n || r.estado.espacios.length; S.planNombre = c.planNombre || '';
+  S.escalaM = r.estado.escalaM; S.espacios = r.estado.espacios;
+  S.sel = null; S.draft = []; S.calibPend = null; S.modo = 'idle';
+  recalc();
+  toast('Proyecto abierto' + (S.planNombre ? '. Subí el plano "' + S.planNombre + '" para ver los ambientes.' : '.'));
+  return true;
+}
+$('fileJson').onchange = async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  aplicarProyecto(await f.text());
+  ev.target.value = '';
+};
+$('bAbrir').onclick = async () => {
+  if (!window.metricar && dentroDeApp) {
+    window.parent.postMessage({ tipo: 'METRICAR_ABRIR' }, '*');
+    return;
+  }
+  if (window.metricar && window.metricar.abrirProyecto) {
+    const r = await window.metricar.abrirProyecto();
+    if (r.ok) aplicarProyecto(r.texto);
+    else if (!r.cancelado) toast(r.error || 'No se pudo abrir el proyecto.');
+    return;
+  }
+  $('fileJson').click();
+};
+if (window.metricar && window.metricar.alAbrirExterno) {
+  window.metricar.alAbrirExterno(r => { if (r.ok) aplicarProyecto(r.texto); else toast(r.error); });
+}
+window.addEventListener('message', ev => {
+  if (ev.source !== window.parent || !ev.data) return;
+  if (ev.data.tipo === 'METRICAR_GUARDADO') {
+    if (ev.data.ok) toast('Proyecto guardado en: ' + ev.data.ruta);
+    else if (!ev.data.cancelado) toast('No se pudo guardar el proyecto.');
+  }
+  if (ev.data.tipo === 'METRICAR_PROYECTO') aplicarProyecto(ev.data.texto);
+  if (ev.data.tipo === 'METRICAR_ERROR' && !ev.data.cancelado) toast(ev.data.error || 'No se pudo abrir el proyecto.');
+});
+
+// Pasar a Presupuesto
+let avActual = null;
+function abrirModal() {
+  avActual = avisos();
+  const carga = calcularCarga();
+  const piso = S.espacios.reduce((a, e) => a + areaE(e), 0);
+  $('mBody').innerHTML = `
+    <table>
+      <tr><th>Dato</th><th>Valor</th></tr>
+      <tr><td>Perímetro exterior (ml)</td><td>${carga.perimetroM.toFixed(2)}</td></tr>
+      <tr><td>Muros interiores (ml)</td><td>${carga.murosIntM.toFixed(2)}</td></tr>
+      <tr><td>Altura (m)</td><td>${carga.alturaM.toFixed(2)}</td></tr>
+      <tr><td>Tipo exterior</td><td>${esc(MAT[S.matExt].n)}</td></tr>
+      <tr><td>Tipo interior</td><td>${esc(MAT[S.matInt].n)}</td></tr>
+      <tr><td>Ambientes</td><td>${S.espacios.length}</td></tr>
+      <tr><td>Superficie de piso (m²)</td><td>${piso.toFixed(2)}</td></tr>
+    </table>
+    ${avActual.errores.length ? '<div class="lbl" style="margin-top:8px">Errores: corregilos para poder enviar.</div>' + avActual.errores.map(a => `<div class="aviso e">✖ ${esc(a.t)}</div>`).join('') : ''}
+    ${avActual.avisos.length ? '<div class="lbl" style="margin-top:8px">Avisos: revisalos antes de enviar.</div>' + avActual.avisos.map(a => `<div class="aviso a">⚠ ${esc(a.t)}</div>`).join('') : ''}
+    ${!avActual.errores.length && !avActual.avisos.length ? '<div class="aviso" style="background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.5)">Sin incoherencias. Listo para enviar.</div>' : ''}`;
+  $('mChk').checked = false;
+  $('mChkRow').style.display = avActual.avisos.length ? 'flex' : 'none';
+  actualizarEnviar();
+  $('modal').classList.add('on');
+}
+function actualizarEnviar() {
+  const bloqueado = avActual.errores.length > 0 || (avActual.avisos.length > 0 && !$('mChk').checked);
+  $('mEnviar').disabled = bloqueado;
+}
+function payload() {
+  const carga = calcularCarga();
+  return {
+    tipo: 'METRICAR_PLANO_CARGAR', version: 1,
+    datos: {
+      expPerimetro: carga.perimetroM,
+      expMurosInt: carga.murosIntM,
+      expAlturaMuro: carga.alturaM,
+      expTipoMuroExt: S.matExt,
+      expTipoMuroInt: S.matInt
+    },
+    ambientes: S.espacios.map(e => ({ nombre: e.nombre, m2: +areaE(e).toFixed(2) })),
+    avisos: avActual ? avActual.avisos.map(a => a.t) : [],
+    fuera: carga.fuera.map(m => ({ muro: labelMuro(m), material: MAT[m.mat].n, ml: m.largoM }))
+  };
+}
+$('bPasar').onclick = () => {
+  if (!S.escalaM && !S.espacios.length) { toast('Todavía no hay nada para pasar.'); return; }
+  abrirModal();
+};
+$('mChk').onchange = actualizarEnviar;
+$('mCancel').onclick = () => $('modal').classList.remove('on');
+$('mJson').onclick = () => download(JSON.stringify(payload(), null, 2), 'metricar_carga.json', 'application/json');
+$('mEnviar').onclick = () => {
+  const msg = payload();
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage(msg, '*');
+    toast('Enviado a Presupuesto.');
+  } else {
+    download(JSON.stringify(msg, null, 2), 'metricar_carga.json', 'application/json');
+    toast('MetricAr no está abierto: se descargó el JSON.');
+  }
+  $('modal').classList.remove('on');
+};
+
+// ---------- inicio ----------
+function llenarSelect(el, opts) {
+  el.innerHTML = opts.map(k => `<option value="${k}">${esc(MAT[k].n)} (${cm(MAT[k].g)} cm)</option>`).join('');
+}
+llenarSelect($('mExt'), EXT_OPTS);
+llenarSelect($('mInt'), INT_OPTS);
+window.addEventListener('resize', () => { resize(); fit(); draw(); });
+resize(); fit(); render(); draw();
+})();
+</script>
+</body>
+</html>
