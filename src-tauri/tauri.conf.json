@@ -38,8 +38,7 @@
         ],
         "name": "Proyecto MetricAr",
         "description": "Proyecto de MetricAr",
-        "role": "Editor",
-        "icon": "icons/mtr.ico"
+        "role": "Editor"
       }
     ],
     "windows": {
