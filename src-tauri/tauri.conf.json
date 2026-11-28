@@ -19,7 +19,8 @@
     ],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
@@ -29,6 +30,22 @@
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "mtr"
+        ],
+        "name": "Proyecto MetricAr",
+        "description": "Proyecto de MetricAr",
+        "role": "Editor",
+        "icon": "icons/mtr.ico"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      }
+    }
   }
 }
