@@ -19,10 +19,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/vendor dist/icons
-          cp index.html sw.js manifest.webmanifest dist/
+          cp index.html sw.js manifest.webmanifest metricar_visor.html dist/
           cp icons/*.png dist/icons/
           curl -fsSL https://cdn.tailwindcss.com -o dist/vendor/tailwind.js
           curl -fsSL https://unpkg.com/lucide@latest -o dist/vendor/lucide.min.js
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js -o dist/vendor/pdf.min.js
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js -o dist/vendor/pdf.worker.min.js
 
       - name: Instalar herramientas de compilación
         run: npm install

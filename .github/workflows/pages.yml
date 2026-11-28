@@ -23,10 +23,12 @@ jobs:
       - name: Preparar sitio y descargar librerías (para uso sin internet)
         run: |
           mkdir -p site/vendor site/icons
-          cp index.html sw.js manifest.webmanifest site/
+          cp index.html sw.js manifest.webmanifest metricar_visor.html site/
           cp icons/*.png site/icons/
           curl -fsSL https://cdn.tailwindcss.com -o site/vendor/tailwind.js
           curl -fsSL https://unpkg.com/lucide@latest -o site/vendor/lucide.min.js
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js -o site/vendor/pdf.min.js
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js -o site/vendor/pdf.worker.min.js
 
       - uses: actions/configure-pages@v5
 
